@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="theme-color" content="#1e293b">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Симулятор Двора 3D</title>
+<link id="pwa-manifest" rel="manifest">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }
+  body { overflow: hidden; background: #0f172a; font-family: system-ui, -apple-system, sans-serif; color: #fff; }
+  #canvas-container { width: 100vw; height: 100vh; display: block; }
+
+  #crosshair {
+    position: fixed; top: 50%; left: 50%; width: 7px; height: 7px;
+    background: rgba(255,255,255,0.85); border-radius: 50%;
+    transform: translate(-50%, -50%); pointer-events: none; z-index: 10;
+  }
+  #prompt {
+    position: fixed; top: 55%; left: 50%; transform: translateX(-50%);
+    background: rgba(15,23,42,0.85); padding: 6px 14px; border-radius: 18px;
+    font-size: 13px; pointer-events: none; display: none; z-index: 10;
+    border: 1px solid rgba(255,255,255,0.25); white-space: nowrap;
+  }
+  #hud-top {
+    position: fixed; top: 10px; left: 10px; right: 10px;
+    display: flex; justify-content: space-between; gap: 8px; pointer-events: none; z-index: 10;
+  }
+  .stat-box {
+    background: rgba(15,23,42,0.75); padding: 7px 11px; border-radius: 10px;
+    font-size: 12px; border: 1px solid rgba(255,255,255,0.15); line-height: 1.35;
+  }
+  #toast {
+    position: fixed; top: 68px; left: 50%; transform: translateX(-50%);
+    background: #0f766e; color: #fff; padding: 8px 16px; border-radius: 10px;
+    font-size: 13px; opacity: 0; transition: opacity 0.25s; pointer-events: none; z-index: 25;
+    max-width: 88vw; text-align: center; box-shadow: 0 4px 12px rgba(0,0,0,0.4);
+  }
+  #fade-screen {
+    position: fixed; inset: 0; background: #000; opacity: 0;
+    pointer-events: none; transition: opacity 0.5s; z-index: 40;
+    display: flex; align-items: center; justify-content: center; font-size: 20px;
+  }
+
+  /* Управление */
+  #joy-zone {
+    position: fixed; bottom: 22px; left: 22px; width: 118px; height: 118px;
+    background: rgba(255,255,255,0.1); border: 2px solid rgba(255,255,255,0.25);
+    border-radius: 50%; z-index: 15; touch-action: none;
+  }
+  #joy-stick {
+    position: absolute; top: 34px; left: 34px; width: 48px; height: 48px;
+    background: rgba(255,255,255,0.5); border-radius: 50%; pointer-events: none;
+  }
+  #look-zone {
+    position: fixed; top: 0; right: 0; width: 58vw; height: 100vh;
+    z-index: 12; touch-action: none;
+  }
+  .btn-round {
+    position: fixed; width: 64px; height: 64px; border-radius: 50%;
+    border: 2px solid #fff; color: #fff; font-weight: bold; font-size: 12px;
+    display: flex; align-items: center; justify-content: center;
+    z-index: 16; touch-action: none; cursor: pointer;
+  }
+  #action-btn { bottom: 38px; right: 26px; background: rgba(15, 118, 110, 0.9); width: 72px; height: 72px; }
+  #drop-btn { bottom: 122px; right: 30px; background: rgba(180, 83, 9, 0.85); display: none; }
+  #phone-btn { top: 66px; right: 12px; width: 48px; height: 48px; background: rgba(30, 58, 138, 0.85); font-size: 11px; }
+
+  /* Модальные окна (Nokia / Ларёк / Приставка) */
+  .modal {
+    position: fixed; inset: 0; background: rgba(0,0,0,0.75); z-index: 35;
+    display: none; align-items: center; justify-content: center;
+  }
+  .modal-card {
+    background: #1e293b; border: 2px solid #64748b; border-radius: 16px;
+    padding: 16px; width: 310px; max-width: 92vw; text-align: center;
+  }
+  .modal-card h3 { margin-bottom: 10px; font-size: 16px; }
+  .m-btn {
+    display: block; width: 100%; padding: 10px; margin: 6px 0;
+    background: #334155; color: #fff; border: 1px solid #475569;
+    border-radius: 8px; font-size: 13px; cursor: pointer;
+  }
+  .m-btn:active { background: #0f766e; }
+  #snake-canvas { background: #9bbc0f; border: 3px solid #0f380f; margin: 8px auto; display: block; }
+  .dpad { display: grid; grid-template-columns: repeat(3, 46px); gap: 4px; justify-content: center; margin-top: 6px; }
+  .dpad button { padding: 10px; background: #475569; color: #fff; border: none; border-radius: 6px; font-weight: bold; }
+</style>
+</head>
+<body>
+
+<div id="canvas-container"></div>
+<div id="crosshair"></div>
+<div id="prompt">Нажмите ВЗЯТЬ</div>
+<div id="toast"></div>
+<div id="fade-screen">Спим...</div>
+
+<div id="hud-top">
+  <div class="stat-box" id="hud-left">Руки: Пусто<br>Деньги: 150 ₽</div>
+  <div class="stat-box" id="hud-right">Утро (03:00)<br>Сытость: 60%</div>
+</div>
+
+<div id="joy-zone"><div id="joy-stick"></div></div>
+<div id="look-zone"></div>
+<div class="btn-round" id="action-btn">ВЗЯТЬ</div>
+<div class="btn-round" id="drop-btn">КЛАСТЬ</div>
+<div class="btn-round" id="phone-btn">NOKIA</div>
+
+<!-- Модальное окно Nokia -->
+<div class="modal" id="nokia-modal">
+  <div class="modal-card" style="background:#1e3a8a; border-color:#93c5fd;">
+    <h3>📱 Nokia 3310</h3>
+    <canvas id="snake-canvas" width="200" height="160"></canvas>
+    <div id="snake-score" style="font-size:12px; margin-bottom:4px;">Счёт: 0</div>
+    <div class="dpad">
+      <div></div><button onclick="setSnakeDir(0,-1)">▲</button><div></div>
+      <button onclick="setSnakeDir(-1,0)">◀</button><button onclick="startSnake()">▶</button><button onclick="setSnakeDir(1,0)">▶</button>
+      <div></div><button onclick="setSnakeDir(0,1)">▼</button><div></div>
+    </div>
+    <button class="m-btn" style="background:#0f766e; margin-top:10px;" onclick="callMom()">📞 Позвонить маме</button>
+    <button class="m-btn" style="background:#991b1b;" onclick="closeModals()">Закрыть телефон</button>
+  </div>
+</div>
+
+<!-- Модальное окно Ларька Юпитер -->
+<div class="modal" id="shop-modal">
+  <div class="modal-card">
+    <h3>🏪 Ларёк «ЮПИТЕР»</h3>
+    <p style="font-size:12px; color:#cbd5e1; margin-bottom:8px;">Продавщица вздыхает: «Чего брать будешь?»</p>
+    <button class="m-btn" onclick="buyItem('gaz', 30)">🥤 Газява — 30 ₽</button>
+    <button class="m-btn" onclick="buyItem('hrum', 25)">🍿 Хрумки — 25 ₽</button>
+    <button class="m-btn" onclick="buyItem('kiriki', 20)">🥖 Сухарики «Кирики» — 20 ₽</button>
+    <button class="m-btn" onclick="buyItem('bread', 25)">🍞 Хлеб в пакете — 25 ₽</button>
+    <button class="m-btn" onclick="buyItem('sausage', 65)">🥩 Колбаса «Докторская» — 65 ₽</button>
+    <button class="m-btn" onclick="buyItem('cheese', 55)">🧀 Сыр «Российский» — 55 ₽</button>
+    <button class="m-btn" onclick="buyItem('tea', 40)">🍵 Индийский чай (6 пак.) — 40 ₽</button>
+    <button class="m-btn" style="background:#991b1b;" onclick="closeModals()">Отойти от ларька</button>
+  </div>
+</div>
+
+<script src="https://cloudflare.com"></script>
+<script>
+// --- PWA МАНИФЕСТ НА ЛЕТУ ---
+(function setupPWA() {
+  const iconSvg = `<svg xmlns="http://w3.org" viewBox="0 0 128 128"><rect width="128" height="128" rx="24" fill="#0f766e"/><rect x="24" y="34" width="80" height="70" fill="#e2e8f0"/><rect x="34" y="46" width="16" height="18" fill="#38bdf8"/><rect x="56" y="46" width="16" height="18" fill="#facc15"/><rect x="78" y="46" width="16" height="18" fill="#38bdf8"/><rect x="54" y="76" width="20" height="28" fill="#78350f"/></svg>`;
+  const iconUrl = 'data:image/svg+xml;base64,' + btoa(iconSvg);
+  const manifest = {
+    name: 'Симулятор Двора 3D',
+    short_name: 'Двор 3D',
+    start_url: '.',
+    display: 'fullscreen',
+    orientation: 'landscape',
+    background_color: '#0f172a',
+    theme_color: '#0f766e',
+    icons: [{ src: iconUrl, sizes: '128x128', type: 'image/svg+xml' }]
+  };
+  const blob = new Blob([JSON.stringify(manifest)], { type: 'application/json' });
+  document.getElementById('pwa-manifest').href = URL.createObjectURL(blob);
+})();
+
+// --- WEB AUDIO ЗВУКИ ---
+let audioCtx = null;
+function playTone(freq, type, dur, vol = 0.12) {
+  try {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+    gain.gain.setValueAtTime(vol, audioCtx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + dur);
+    osc.connect(gain); gain.connect(audioCtx.destination);
+    osc.start(); osc.stop(audioCtx.currentTime + dur);
+  } catch (e) {}
+}
+const sfx = {
+  step: () => playTone(95 + Math.random() * 25, 'triangle', 0.08, 0.06),
+  pickup: () => playTone(520, 'sine', 0.12, 0.12),
+  water: () => playTone(320, 'sine', 0.35, 0.1),
+  boil: () => playTone(160 + Math.random() * 60, 'sine', 0.15, 0.05),
+  crunch: () => { playTone(180, 'sawtooth', 0.08, 0.12); setTimeout(() => playTone(240, 'square', 0.08, 0.1), 80); },
+  drink: () => playTone(400, 'sine', 0.25, 0.12),
+  flush: () => playTone(140, 'sawtooth', 0.6, 0.1),
+  sigh: () => playTone(210, 'sine', 0.45, 0.1),
+  mumble: () => { playTone(110, 'sawtooth', 0.12, 0.1); setTimeout(() => playTone(95, 'sawtooth', 0.15, 0.1), 130); },
+  meow: () => playTone(680, 'triangle', 0.25, 0.1),
+  bark: () => playTone(150, 'sawtooth', 0.16, 0.14),
+  glass: () => { playTone(1200, 'square', 0.1, 0.12); setTimeout(() => playTone(900, 'sawtooth', 0.15, 0.12), 60); }
+};
+
+// --- СЦЕНА И КАМЕРА ---
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x93c5fd);
+scene.fog = new THREE.Fog(0x93c5fd, 18, 65);
+
+const camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.1, 120);
+camera.rotation.order = 'YXZ';
+camera.position.set(0, 1.65, 2.2);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.shadowMap.enabled = true;
+Используйте код с осторожностью.
+document.getElementById('canvas-container').appendChild(renderer.domElement);
+const ambient = new THREE.AmbientLight(0xffffff, 0.65);
+scene.add(ambient);
+const sun = new THREE.DirectionalLight(0xfffbeb, 0.85);
+sun.position.set(12, 22, 10);
+scene.add(sun);
+const streetLampLight = new THREE.PointLight(0xfbbf24, 0, 22);
+streetLampLight.position.set(0, 5.5, 14);
+scene.add(streetLampLight);
+// --- ПРОЦЕДУРНЫЕ ТЕКСТУРЫ ---
+function makeTex(bg, fg, drawFn) {
+const c = document.createElement('canvas');
+c.width = 128; c.height = 128;
+const ctx = c.getContext('2d');
+ctx.fillStyle = bg; ctx.fillRect(0, 0, 128, 128);
+ctx.fillStyle = fg; ctx.strokeStyle = fg;
+drawFn(ctx);
+const t = new THREE.CanvasTexture(c);
+t.wrapS = t.wrapT = THREE.RepeatWrapping;
+return t;
+}
+const texWallpaper = makeTex('#f3e8d2', '#d6c3a5', ctx => {
+for (let y = 0; y < 128; y += 32) for (let x = 0; x < 128; x += 32) {
+ctx.beginPath(); ctx.arc(x + 16, y + 16, 4, 0, Math.PI * 2); ctx.fill();
+}
+});
+const texParquet = makeTex('#925b2c', '#71431d', ctx => {
+for (let i = 0; i < 128; i += 16) { ctx.fillRect(0, i, 128, 2); ctx.fillRect(i, 0, 2, 128); }
+});
+const texPanel = makeTex('#94a3b8', '#64748b', ctx => {
+ctx.lineWidth = 4; ctx.strokeRect(2, 2, 124, 124);
+});
+const texFence = makeTex('#cbd5e1', '#94a3b8', ctx => {
+for (let y = 16; y < 112; y += 24) for (let x = 16; x < 112; x += 24) {
+ctx.strokeRect(x, y, 16, 16);
+}
+});
+function makeLabelTex(bg, text, sub = '') {
+const c = document.createElement('canvas');
+c.width = 256; c.height = 128;
+const ctx = c.getContext('2d');
+ctx.fillStyle = bg; ctx.fillRect(0, 0, 256, 128);
+ctx.fillStyle = '#fff'; ctx.font = 'bold 26px sans-serif'; ctx.textAlign = 'center';
+ctx.fillText(text, 128, 58);
+if (sub) { ctx.font = '18px sans-serif'; ctx.fillText(sub, 128, 94); }
+return new THREE.CanvasTexture(c);
+}
+const mat = {
+wall: new THREE.MeshStandardMaterial({ map: texWallpaper }),
+parquet: new THREE.MeshStandardMaterial({ map: texParquet }),
+tile: new THREE.MeshStandardMaterial({ color: 0xe2e8f0 }),
+panel: new THREE.MeshStandardMaterial({ map: texPanel }),
+fence: new THREE.MeshStandardMaterial({ map: texFence }),
+asphalt: new THREE.MeshStandardMaterial({ color: 0x334155 }),
+grass: new THREE.MeshStandardMaterial({ color: 0x3f6212 }),
+wood: new THREE.MeshStandardMaterial({ color: 0x5c3a21 }),
+white: new THREE.MeshStandardMaterial({ color: 0xf8fafc }),
+metal: new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.5, roughness: 0.3 }),
+red: new THREE.MeshStandardMaterial({ color: 0xb91c1c }),
+blue: new THREE.MeshStandardMaterial({ color: 0x1d4ed8 }),
+black: new THREE.MeshStandardMaterial({ color: 0x111827 }),
+skin: new THREE.MeshStandardMaterial({ color: 0xfed7aa }),
+glass: new THREE.MeshStandardMaterial({ color: 0xbae6fd, transparent: true, opacity: 0.45 })
+};
+const colliders = [];
+const interactables = [];
+const worldItems = [];
+function addBox(w, h, d, x, y, z, material, solid = true, parent = scene) {
+const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
+m.position.set(x, y, z);
+parent.add(m);
+if (solid) colliders.push({ minX: x - w / 2, maxX: x + w / 2, minZ: z - d / 2, maxZ: z + d / 2 });
+return m;
+}
+function regUse(mesh, label, fn) {
+mesh.userData.label = label;
+mesh.userData.onUse = fn;
+interactables.push(mesh);
+}
+// --- СОСТОЯНИЕ ИГРЫ ---
+const state = {
+held: null, // { id, name, mesh }
+money: 150,
+hunger: 60,
+teaBags: 0,
+pot: 'empty', // empty | water | raw | boiling | cooked
+stove: false,
+boilSec: 0,
+kettleWater: false,
+kettleHot: false,
+tvChannel: 0,
+phaseIdx: 0, // 0: Утро, 1: День, 2: Вечер, 3: Ночь
+phaseTimer: 180,
+ridingBike: false,
+neighborChase: 0
+};
+const phases = [
+{ name: 'Утро', sky: 0xbae6fd, amb: 0.65, lamp: 0 },
+{ name: 'День', sky: 0x7dd3fc, amb: 0.85, lamp: 0 },
+{ name: 'Вечер', sky: 0xfb923c, amb: 0.45, lamp: 1.5 },
+{ name: 'Ночь', sky: 0x0f172a, amb: 0.22, lamp: 2.5 }
+];
+function toast(msg) {
+const el = document.getElementById('toast');
+el.textContent = msg;
+el.style.opacity = 1;
+clearTimeout(el._t);
+el._t = setTimeout(() => el.style.opacity = 0, 2600);
+}
+function updateHUD() {
+const ph = phases[state.phaseIdx];
+const m = String(Math.floor(state.phaseTimer / 60)).padStart(2, '0');
+const s = String(Math.floor(state.phaseTimer % 60)).padStart(2, '0');
+document.getElementById('hud-left').innerHTML = Руки: ${state.held ? state.held.name : 'Пусто'}<br>Деньги: ${state.money} ₽ | Чай: ${state.teaBags} пак.;
+document.getElementById('hud-right').innerHTML = ${ph.name} (${m}:${s})<br>Сытость: ${state.hunger}%;
+document.getElementById('drop-btn').style.display = state.held ? 'flex' : 'none';
+}
+// --- КВАРТИРА (x: -4..4, z: -4..4) ---
+addBox(5, 0.1, 8, -1.5, -0.05, 0, mat.parquet, false);
+addBox(3, 0.1, 5, 2.5, -0.05, -1.5, mat.tile, false);
+addBox(3, 0.1, 3, 2.5, -0.05, 2.5, mat.tile, false);
+addBox(8, 0.1, 8, 0, 2.85, 0, mat.white, false);
+// Стены квартиры + фасад панельки игрока
+addBox(8.2, 2.8, 0.2, 0, 1.4, -4, mat.wall);
+addBox(3.4, 2.8, 0.2, -2.3, 1.4, 4, mat.wall);
+addBox(3.4, 2.8, 0.2, 2.3, 1.4, 4, mat.wall);
+addBox(0.2, 2.8, 8, -4, 1.4, 0, mat.wall);
+addBox(0.2, 2.8, 8, 4, 1.4, 0, mat.wall);
+// Верхние этажи панельки игрока
+addBox(8.4, 6.0, 8.2, 0, 5.9, 0, mat.panel, false);
+// Перегородки
+addBox(0.15, 2.8, 3.0, 0.8, 1.4, -2.5, mat.wall);
+addBox(0.15, 2.8, 2.2, 0.8, 1.4, 2.9, mat.wall);
+addBox(1.8, 2.8, 0.15, 3.1, 1.4, 1.0, mat.tile);
+addBox(0.15, 2.8, 3.0, 1.0, 1.4, 2.5, mat.tile);
+// Двери
+function makeDoor(x, z, rot, title) {
+const g = new THREE.Group();
+g.position.set(x, 0, z); g.rotation.y = rot; scene.add(g);
+const d = addBox(0.95, 2.1, 0.08, 0.47, 1.05, 0, mat.wood, false, g);
+let open = false;
+regUse(d, Дверь: ${title}, () => {
+open = !open;
+g.rotation.y = rot + (open ? Math.PI / 2 : 0);
+sfx.step();
+});
+}
+makeDoor(-0.55, 3.95, 0, 'Входная');
+makeDoor(1.15, 1.0, 0, 'Ванная');
+makeDoor(0.8, -0.9, Math.PI / 2, 'Кухня');
+// Гостиная: диван, кровать, телевизор, пульт
+addBox(0.9, 0.45, 2.0, -3.3, 0.225, 0.5, mat.red);
+const bed = addBox(1.2, 0.45, 2.0, -3.1, 0.225, -2.6, mat.blue);
+regUse(bed, 'Кровать: Поспать (пропустить время)', () => {
+const fade = document.getElementById('fade-screen');
+fade.style.opacity = 1;
+setTimeout(() => {
+state.phaseIdx = (state.phaseIdx + 1) % 4;
+state.phaseTimer = 180;
+applyPhase();
+fade.style.opacity = 0;
+toast(Вы поспали. Наступило время суток: ${phases[state.phaseIdx].name});
+}, 600);
+});
+// ТВ и пульт с каналами
+addBox(0.5, 0.5, 1.3, -0.6, 0.25, 0.5, mat.wood);
+const tvScreen = addBox(0.08, 0.55, 0.9, -0.6, 0.8, 0.5, new THREE.MeshBasicMaterial({ map: makeLabelTex('#111827', 'ТВ ВЫКЛ') }), false);
+const channels = [
+{ name: 'ТВ ВЫКЛ', bg: '#111827', sub: '' },
+{ name: 'ВКУСНЫЙ ОЧАГ', bg: '#ea580c', sub: 'Кулинария: варим борщ' },
+{ name: 'ГРОМ-ТВ', bg: '#991b1b', sub: 'Боевик: Погоня в ночи' },
+{ name: 'СМЕХОТЕКА', bg: '#15803d', sub: 'Комедия: Весёлый двор' }
+];
+const remote = addBox(0.06, 0.03, 0.16, -0.6, 0.52, 0.9, mat.black, false);
+regUse(remote, 'Пульт: Переключить канал ТВ', () => {
+state.tvChannel = (state.tvChannel + 1) % channels.length;
+const ch = channels[state.tvChannel];
+tvScreen.material.map = makeLabelTex(ch.bg, ch.name, ch.sub);
+tvScreen.material.needsUpdate = true;
+sfx.pickup();
+toast(Канал: ${ch.name});
+});
+// Кухня: Холодильник, Плита, Раковина, Кружка BOSS, Микроволновка
+addBox(0.7, 0.9, 2.8, 3.55, 0.45, -2.0, mat.white);
+const fridgeDoorPivot = new THREE.Group();
+fridgeDoorPivot.position.set(3.1, 0, -3.1); scene.add(fridgeDoorPivot);
+addBox(0.8, 1.8, 0.8, 3.5, 0.9, -3.5, mat.white);
+const fridgeDoor = addBox(0.8, 1.8, 0.06, 0.4, 0.9, 0, mat.white, false, fridgeDoorPivot);
+let fridgeOpen = false;
+regUse(fridgeDoor, 'Холодильник: Открыть/Закрыть', () => {
+fridgeOpen = !fridgeOpen;
+fridgeDoorPivot.rotation.y = fridgeOpen ? -Math.PI / 2.2 : 0;
+pelmeniBox.visible = fridgeOpen;
+});
+const pelmeniBox = addBox(0.22, 0.08, 0.16, 3.4, 1.15, -3.5, new THREE.MeshStandardMaterial({ map: makeLabelTex('#facc15', 'ПЕЛЬМЕНИ') }), false);
+pelmeniBox.visible = false;
+regUse(pelmeniBox, 'Взять пачку пельменей', () => {
+if (!state.held) { giveItem('pelmeni', 'Пачка пельменей', 0xfacc15); pelmeniBox.visible = false; }
+});
+// Раковина и чайник
+const sink = addBox(0.5, 0.06, 0.6, 3.55, 0.91, -2.8, mat.metal, false);
+regUse(sink, 'Раковина: Набрать воду', () => {
+sfx.water();
+if (state.pot === 'empty') { state.pot = 'water'; toast('Набрали воду в кастрюлю.'); }
+else if (!state.kettleWater) { state.kettleWater = true; toast('Набрали воду в чайник.'); }
+else toast('Вода уже набрана.');
+});
+// Плита и кастрюля
+const stoveMesh = addBox(0.45, 0.05, 0.45, 3.55, 0.91, -0.3, mat.black, false);
+addBox(0.28, 0.18, 0.28, 3.55, 1.0, -0.3, mat.metal, false);
+regUse(stoveMesh, 'Плита: Вкл/Выкл и готовка', () => {
+state.stove = !state.stove;
+stoveMesh.material = state.stove ? new THREE.MeshBasicMaterial({ color: 0xef4444 }) : mat.black;
+if (state.stove && state.pot === 'raw') { state.pot = 'boiling'; state.boilSec = 6; toast('Пельмени варятся (6 сек)...'); }
+else if (state.stove && state.kettleWater && !state.kettleHot) { state.kettleHot = true; toast('Чайник вскипел!'); }
+else toast(state.stove ? 'Плита включена' : 'Плита выключена');
+});
+const potInteract = addBox(0.3, 0.2, 0.3, 3.55, 1.02, -0.3, mat.metal, false);
+regUse(potInteract, 'Кастрюля', () => {
+if (state.pot === 'water' && state.held?.id === 'pelmeni') {
+clearHeld(); state.pot = state.stove ? 'boiling' : 'raw'; if (state.stove) state.boilSec = 6;
+toast('Засыпали пельмени в кастрюлю!');
+} else if (state.pot === 'cooked') {
+state.pot = 'empty'; state.hunger = Math.min(100, state.hunger + 45);
+sfx.crunch(); toast('Вы съели горячие пельмени! +45% сытости.');
+updateHUD();
+} else toast('Нужна вода в кастрюле и пельмени из холодильника.');
+});
+// Кружка BOSS и Микроволновка
+const bossMug = addBox(0.14, 0.16, 0.14, 3.45, 0.98, -1.3, new THREE.MeshStandardMaterial({ map: makeLabelTex('#1e293b', 'BOSS') }), false);
+regUse(bossMug, 'Кружка BOSS: Заварить индийский чай', () => {
+if (state.teaBags > 0 && state.kettleHot) {
+state.teaBags--; state.kettleWater = false; state.kettleHot = false;
+state.hunger = Math.min(100
